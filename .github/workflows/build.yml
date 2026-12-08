@@ -46,4 +46,4 @@ jobs:
       pull-requests: read # is the PR "Promote to production" open?
       id-token: write # tailnet, registry and Sigstore logins
     # The SHA is written by ptbdynamic/platform scripts/shared-build/render.py.
-    uses: ptbdynamic/build-workflow/.github/workflows/build.yml@b10cf61532ea81dacacd981627f95875627de39a # v4.1.0
+    uses: ptbdynamic/build-workflow/.github/workflows/build.yml@90205df0d57347eacb98a45859efa6fe9eddef6a # v4.2.0
