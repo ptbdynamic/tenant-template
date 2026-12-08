@@ -1,0 +1,28 @@
+# Values for the platform's app chart (ptbdynamic/platform:
+# gitops/charts/app/values.yaml), read by Argo CD's Application
+# <tenant>-production. Staging (<tenant>-staging) reads this file too, with
+# staging.yaml over it.
+#
+# "image" is written by the platform's shared build workflow: the first
+# build writes it here (the first deploy goes straight to production, ADR
+# 0014); after that it changes only when the PR "Promote to production" from
+# the branch promote/production is merged. Don't edit it by hand.
+
+replicas: 1
+
+# Non-secret environment. DB_* (Secret db), APP_KEY (Secret app-key), the
+# keys at OpenBao tenants/<tenant>/app (Secret app), the bucket (Secret
+# objects) and the Valkey user (Secret cache, REDIS_*) come from the
+# platform.
+env:
+  APP_ENV: production
+  APP_DEBUG: "false"
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: info
+  # Sessions stay in the cookie. The cache is the platform's evicting Valkey
+  # instance; locks go to its durable one (the "durable" connection in
+  # config/database.php).
+  SESSION_DRIVER: cookie
+  CACHE_STORE: redis
+  REDIS_CACHE_LOCK_CONNECTION: durable
+  QUEUE_CONNECTION: sync
