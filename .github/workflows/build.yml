@@ -1,0 +1,49 @@
+# ptbdynamic tenant-repo template v4.0.0 (ptbdynamic/platform, templates/tenant-repo/.github/workflows/build.yml).
+# Copy it to the tenant repo unchanged. It only calls the platform's shared
+# build workflow, which builds, scans and signs the image, deploys it to
+# staging (.platform/staging.yaml) and force-pushes the branch
+# promote/production with the same digest for .platform/production.yaml
+# (ptbdynamic/build-workflow .github/workflows/build.yml, public, so callable
+# from any owner; ADR 0006, ADR 0010, ADR 0013).
+# Merging the PR "Promote to production" from that branch deploys it to
+# production; a person opens that PR, and the build links to it. The first
+# build, while .platform/production.yaml has no image, deploys to production
+# too, with no PR (v4.1.0, ADR 0014).
+#
+# The platform pins the call: the registry and the cluster accept only images
+# built by that workflow at a SHA listed in ptbdynamic/platform
+# gitops/shared-build.yaml, run for this repo's main. Changing the SHA, or
+# copying the steps into this repo, gives images the cluster refuses. A new
+# version reaches this repo as a PR from the platform that changes the SHA.
+#
+# Needs, declared by the platform (infra/ and infra/github, no console steps):
+#   - Actions variables REGISTRY_TAILSCALE_CLIENT_ID and
+#     REGISTRY_TAILSCALE_AUDIENCE (the Tailscale federated identity
+#     "registry-push"), on the repo or the organisation
+#   - nothing protecting main from the job token: the job asks for
+#     contents: write itself, so the repo's default workflow permissions can
+#     stay read-only (see the template README, "Pushing to main")
+name: build
+
+on:
+  push:
+    branches: [main]
+    # The digest commit and the promotion PR's merge touch only .platform/,
+    # so they don't start another build: merging the promotion PR deploys the
+    # digest staging runs, unbuilt.
+    paths-ignore: ['.platform/**']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    # Not in ptbdynamic/tenant-template itself (ADR 0014): it is what new
+    # tenant repos start from, not a tenant, and has no registry identity.
+    if: github.repository != 'ptbdynamic/tenant-template'
+    permissions:
+      contents: write # the digest commit to .platform/staging.yaml, the promotion branch
+      pull-requests: read # is the PR "Promote to production" open?
+      id-token: write # tailnet, registry and Sigstore logins
+    # The SHA is written by ptbdynamic/platform scripts/shared-build/render.py.
+    uses: ptbdynamic/build-workflow/.github/workflows/build.yml@b10cf61532ea81dacacd981627f95875627de39a # v4.1.0

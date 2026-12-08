@@ -1,0 +1,8 @@
+# Staging's values for the platform's app chart, read by Argo CD's
+# Application <tenant>-staging over production.yaml: anything set here wins,
+# everything else is production's. Staging has its own database, its own
+# APP_KEY and its own secrets (OpenBao tenants/<tenant>-staging/app).
+# The platform's shared build workflow writes "image" on every push to main
+# (the digest it just built); don't edit that line by hand.
+env:
+  APP_ENV: staging
