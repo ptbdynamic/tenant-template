@@ -1,4 +1,4 @@
-# ptbdynamic tenant-repo template v2.0.1 (ptbdynamic/platform, templates/tenant-repo/Dockerfile).
+# ptbdynamic tenant-repo template v2.1.0 (ptbdynamic/platform, templates/tenant-repo/Dockerfile).
 # Copy it to the tenant repo's root unchanged where you can; when you change
 # it, keep the contract below, which the platform's app chart relies on.
 #
@@ -10,44 +10,37 @@
 #   - configuration and secrets come from the environment at run time (DB_*,
 #     APP_KEY and the rest), never baked in
 #
-# Base images are pinned by digest. Bump the tag and the digest together.
+# The php stage starts FROM the platform's PHP base image: FrankenPHP with
+# the extensions below and Composer, Debian's fixes applied and headers and
+# compilers purged, built daily by ptbdynamic/build-workflow php-base.yml
+# (php-base/Dockerfile there) into the platform registry. Installing the
+# extensions here took 61 s of every first build (ADR 0014). The shared
+# build (v4.3.0 and later) is logged in to the registry, so the pull needs
+# no secret; only the shared build can pull it, so build the image there,
+# not on a laptop.
 #
-# Debian's security fixes are applied at build time (apt-get upgrade in the
-# php stage), because the build's scan fails on any fixable critical or high
-# CVE and the pinned base image goes stale between its own releases: on 8 Dec
-# 2026 Debian's fixes made 128 of them fixable in the 3 Dec image, and no
-# newer one existed (docs/gotchas/containers/base-image-cves-between-releases.md).
-# The trade-off: the image is no longer reproducible from the base digest
-# alone; two builds a day apart can contain different Debian packages. The
-# base digest still fixes everything else, the build log lists what was
-# upgraded, and the SBOM attached to each image records what it contains.
-# Headers and compilers (-dev packages) are needed only to build the PHP
-# extensions, so they are purged after, which also removes their CVEs
-# (linux-libc-dev alone carries most of them); a check then fails the build
-# if an extension no longer loads.
+# Its tag moves daily, so Debian's fixes arrive without a change here; the
+# apt-get upgrade below covers the hours since its last build, because the
+# build's scan fails on any fixable critical or high CVE
+# (docs/gotchas/containers/base-image-cves-between-releases.md). The image
+# is therefore not reproducible from this file alone; the SBOM attached to
+# each image records what it contains. A different PHP version or
+# extension set: replace the php stage with php-base/Dockerfile's steps.
+# The other base images are pinned by digest; bump the tag and the digest
+# together.
 
-ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.1-php8.4.28-trixie@sha256:0cc79768c49b8e9a7696cdc7acce50357bb9f8b97bf75bdeedebf9b740b2a39a
-ARG COMPOSER_IMAGE=composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365
+ARG PHP_BASE_IMAGE=registry.tail7d447d.ts.net/platform/php-base:8.4-frankenphp1.14
 ARG NODE_IMAGE=node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
-
-FROM ${COMPOSER_IMAGE} AS composer
 
 # PHP with the extensions the app needs. Same base for building and running,
 # so Composer resolves against the extensions that will really be there.
-FROM ${FRANKENPHP_IMAGE} AS php
-RUN install-php-extensions bcmath intl opcache pcntl pdo_pgsql redis-6.2.0 zip
+FROM ${PHP_BASE_IMAGE} AS php
 RUN set -eux; \
     apt-get update; \
     apt-get upgrade -y --no-install-recommends; \
-    dev=$(dpkg-query -W -f '${db:Status-Abbrev} ${binary:Package}\n' | awk '$1 == "ii" {print $2}' \
-        | grep -E -- '-dev(:[a-z0-9]+)?$|^(gcc|g\+\+|cpp|make|autoconf|pkgconf|pkg-config|re2c|bison|libtool)(-[0-9]+)?(:[a-z0-9]+)?$' || true); \
-    if [ -n "$dev" ]; then apt-get purge -y --auto-remove $dev; fi; \
     rm -rf /var/lib/apt/lists/*; \
-    php -r 'foreach (["bcmath", "intl", "Zend OPcache", "pcntl", "pdo_pgsql", "redis", "zip"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing PHP extension $e\n"); exit(1); } }'; \
-    frankenphp version
-COPY --from=composer /usr/bin/composer /usr/bin/composer
+    php -r 'foreach (["bcmath", "intl", "Zend OPcache", "pcntl", "pdo_pgsql", "redis", "zip"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing PHP extension $e\n"); exit(1); } }'
 
-# PHP dependencies, without dev packages.
 FROM php AS vendor
 WORKDIR /app
 COPY composer.json composer.lock ./
