@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# ptbdynamic tenant-repo template v1.0.0 (ptbdynamic/platform, tenants/template/.platform/bin/platform).
+#
+# Your app's secrets on the ptbdynamic platform (ADR 0018):
+#
+#   .platform/bin/platform secret set KEY [--env staging]     the value from stdin, or asked (hidden)
+#   .platform/bin/platform secret list [--env staging]        names and when each was set, never a value
+#   .platform/bin/platform secret unset KEY [--env staging]
+#
+# Production unless --env staging. A change applies on that environment's
+# next deploy. Nobody can read a value back, you included: keep your copy.
+# Admins and maintainers of this repo only. Names the platform sets
+# (DB_*, REDIS_*, AWS_*, PLATFORM_*, APP_KEY) are refused.
+#
+# Your GitHub token is $GITHUB_TOKEN, else `gh auth token`: the platform
+# checks it with GitHub on every call and keeps nothing of it. Neither the
+# token nor the value is ever a command's argument (what ps shows).
+# Needs bash, curl 7.76+ and git; gh unless GITHUB_TOKEN is set.
+set -euo pipefail
+
+usage() { sed -n '4,13s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[[ ${1:-} == secret && $# -ge 2 ]] || usage
+action=$2 key='' env=production
+shift 2
+while (($#)); do
+  case $1 in
+    --env) env=${2:-}; shift 2 ;;
+    -*) usage ;;
+    *) key=$1; shift ;;
+  esac
+done
+case $action:$key in list: | set:?* | unset:?*) ;; *) usage ;; esac
+[[ $env =~ ^(production|staging)$ ]] || usage
+[[ -z $key || $key =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "platform: $key isn't a name: A-Z, 0-9 and _" >&2; exit 2; }
+
+repo=$(git remote get-url origin)
+repo=${repo%.git}
+repo=${repo#*github.com[:/]}
+token=${GITHUB_TOKEN:-$(gh auth token)} || { echo "platform: set GITHUB_TOKEN, or log in with gh auth login" >&2; exit 1; }
+url=${PLATFORM_API:-https://api-platform.bdynamic.pt}/v1/secrets/$repo/$env${key:+/$key}
+
+# printf is a shell builtin: the token reaches curl through a file
+# descriptor, not an argument.
+broker() { curl -sS --fail-with-body -X "$1" -H @<(printf 'Authorization: Bearer %s\n' "$token") -H 'Accept: text/plain' "${@:2}" "$url"; }
+
+case $action in
+  list) broker GET ;;
+  unset) broker DELETE ;;
+  set)
+    if [[ -t 0 ]]; then
+      IFS= read -rs -p "$key ($env): " value
+      echo >&2
+    else
+      IFS= read -rd '' value || true # all of stdin
+      value=${value%$'\n'}           # less echo's newline
+    fi
+    printf '%s' "$value" | broker PUT -H 'Content-Type: application/octet-stream' --data-binary @-
+    ;;
+esac
